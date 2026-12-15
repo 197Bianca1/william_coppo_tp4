@@ -1,6 +1,4 @@
-# ============================================================
 # IMPORTATIONS
-# ============================================================
 
 # cmds permet de communiquer avec la scene Maya.
 from maya import cmds
@@ -12,26 +10,17 @@ from PySide6 import QtWidgets
 import uuid
 
 
-# ============================================================
-# RECUPERATION DE LA SELECTION
-# ============================================================
-
+# Recupere les objets selectionnes dans Maya.
 def get_selected_transforms():
-    """
-    Recupere les objets selectionnes dans Maya.
 
-    Si une shape est selectionnee, on recupere son transform parent.
-    On evite egalement de retourner plusieurs fois le meme objet.
-    """
-
-    # ls(selection=True) recupere la selection actuelle.
-    # long=True retourne les chemins complets des objets.
+    # Recupere les objets selectionnes.
+    # long=True retourne les chemins complets.
     objects = cmds.ls(
         selection=True,
         long=True
     ) or []
 
-    # Liste qui contiendra les transforms.
+    # Cree une liste pour conserver les transforms.
     transforms = []
 
     # Parcourt chaque objet selectionne.
@@ -47,7 +36,7 @@ def get_selected_transforms():
                 fullPath=True
             )
 
-            # Si un parent existe, on utilise celui-ci.
+            # Remplace la shape par son parent.
             if parent:
                 obj = parent[0]
 
@@ -55,62 +44,39 @@ def get_selected_transforms():
         if obj not in transforms:
             transforms.append(obj)
 
-    # Retourne la liste des objets.
+    # Retourne la liste des transforms.
     return transforms
 
 
-# ============================================================
-# RECUPERATION DE TOUS LES OBJETS
-# ============================================================
-
+# Recupere tous les objets de type transform dans la scene.
 def get_all_transforms():
-    """
-    Recupere tous les transforms de la scene Maya.
 
-    Cette fonction est utilisee lorsque l'option
-    'Renommer uniquement la selection' est desactivee.
-    """
-
-    # type='transform' permet de recuperer les transforms.
-    # long=True retourne les chemins complets.
+    # Recupere tous les transforms de la scene.
     objects = cmds.ls(
         type="transform",
         long=True
     ) or []
 
+    # Retourne la liste des objets.
     return objects
 
 
-# ============================================================
-# CHOIX DES OBJETS A RENOMMER
-# ============================================================
-
+# Determine quels objets doivent etre renommes.
 def get_target_transforms(selection_only=True):
-    """
-    Determine quels objets doivent etre renommes.
 
-    selection_only=True :
-        Recupere seulement les objets selectionnes.
-
-    selection_only=False :
-        Recupere tous les transforms de la scene.
-    """
-
+    # Verifie si le renommage concerne uniquement la selection.
     if selection_only:
 
-        # Retourne uniquement la selection.
+        # Retourne les objets selectionnes.
         return get_selected_transforms()
 
     else:
 
-        # Retourne tous les transforms.
+        # Retourne tous les transforms de la scene.
         return get_all_transforms()
 
 
-# ============================================================
-# PREPARATION DES NOMS
-# ============================================================
-
+# Prepare le nom, le prefix et le suffix.
 def format_name(name, prefix, suffix, replace_spaces=False):
     """
     Prepare le nom, le prefix et le suffix.
@@ -119,7 +85,7 @@ def format_name(name, prefix, suffix, replace_spaces=False):
     strip() retire seulement les espaces au debut et a la fin.
     """
 
-    # Nettoie les espaces au debut et a la fin.
+    # Supprime les espaces au debut et a la fin.
     name = name.strip()
     prefix = prefix.strip()
     suffix = suffix.strip()
@@ -132,33 +98,23 @@ def format_name(name, prefix, suffix, replace_spaces=False):
     if suffix and not suffix.startswith("_"):
         suffix = "_" + suffix
 
-    # Retourne les trois parties preparees.
+    # Retourne les parties du nom preparees.
     return name, prefix, suffix
 
 
-# ============================================================
-# VERIFICATION DES CONFLITS DE NOMS
-# ============================================================
-
+# Verifie si un nom existe deja sur un autre objet.
 def name_exists_outside_targets(new_name, targets):
-    """
-    Verifie si le nouveau nom existe deja sur un autre objet.
 
-    targets contient les objets qui seront renommes.
-    Ces objets peuvent temporairement liberer leurs noms.
-    """
-
-    # Recherche les objets qui correspondent au nom.
+    # Recherche les objets qui possedent deja ce nom.
     matches = cmds.ls(
         new_name,
         long=True
     ) or []
 
-    # Parcourt les resultats.
+    # Parcourt les objets trouves.
     for match in matches:
 
-        # Si le nom appartient a un objet hors de la cible,
-        # il s'agit d'un conflit.
+        # Verifie si l'objet appartient a un autre groupe.
         if match not in targets:
             return True
 
@@ -166,10 +122,7 @@ def name_exists_outside_targets(new_name, targets):
     return False
 
 
-# ============================================================
-# CONSTRUCTION DU PLAN DE RENOMMAGE
-# ============================================================
-
+# Prepare les nouveaux noms sans modifier la scene.
 def build_rename_plan(
     name,
     prefix,
@@ -180,42 +133,34 @@ def build_rename_plan(
     keep_unique,
     selection_only=True
 ):
-    """
-    Prepare les nouveaux noms sans modifier la scene.
 
-    Cette fonction est utilisee par l'apercu et le renommage.
-    Elle permet de connaitre les resultats avant execution.
-    """
-
-    # Recupere les objets qui doivent etre renommes.
+    # Recupere les objets a renommer.
     objects = get_target_transforms(selection_only)
 
-    # Prepare les parties du nom.
-    # Les espaces internes sont conserves.
+    # Prepare le nom, le prefix et le suffix.
     name, prefix, suffix = format_name(
         name,
         prefix,
         suffix
     )
 
-    # Si le nom est vide, aucun plan ne peut etre construit.
+    # Verifie si le nom est vide.
     if not name:
         return []
 
-    # Convertit la liste des objets en ensemble.
-    # Cela facilite les comparaisons.
+    # Transforme la liste des objets en ensemble.
     selected_names = set(objects)
 
-    # Memorise les nouveaux noms deja attribues dans le plan.
+    # Memorise les nouveaux noms deja attribues.
     reserved_names = set()
 
-    # Liste finale des operations.
+    # Cree la liste des operations de renommage.
     plan = []
 
-    # Parcourt tous les objets.
+    # Parcourt les objets a renommer.
     for index, obj in enumerate(objects):
 
-        # Calcule le numero de l'objet.
+        # Calcule le numero de chaque objet.
         current_number = str(
             number + index
         ).zfill(digits)
@@ -229,7 +174,7 @@ def build_rename_plan(
             + suffix
         )
 
-        # Verifie si le nom existe deja ailleurs.
+        # Verifie si le nouveau nom existe deja.
         conflict = (
             name_exists_outside_targets(
                 new_name,
@@ -238,10 +183,11 @@ def build_rename_plan(
             or new_name in reserved_names
         )
 
-        # Si le nom existe et que l'option est active,
-        # on ignore cet objet.
+        # Ignore l'objet si le nom existe deja
+        # et que l'option de noms uniques est active.
         if conflict and keep_unique:
 
+            # Ajoute l'objet a la liste des objets ignores.
             plan.append({
                 "object": obj,
                 "old_name": obj.split("|")[-1],
@@ -251,16 +197,16 @@ def build_rename_plan(
 
             continue
 
-        # Si le nom existe et que l'option n'est pas active,
-        # on cherche un autre nom disponible.
+        # Recherche un autre nom si un conflit existe.
         if conflict:
 
             # Conserve le nom initial comme base.
             base_name = new_name
 
-            # Commence a ajouter un numero supplementaire.
+            # Initialise le numero supplementaire.
             extra_number = 1
 
+            # Cherche un nom disponible.
             while True:
 
                 # Cree un nom alternatif.
@@ -270,7 +216,7 @@ def build_rename_plan(
                     + str(extra_number)
                 )
 
-                # Verifie si ce nom alternatif est disponible.
+                # Verifie si ce nom est deja utilise.
                 candidate_conflict = (
                     name_exists_outside_targets(
                         candidate,
@@ -279,18 +225,18 @@ def build_rename_plan(
                     or candidate in reserved_names
                 )
 
-                # Si le nom est disponible, on le conserve.
+                # Conserve le nom si aucun conflit existe.
                 if not candidate_conflict:
                     new_name = candidate
                     break
 
-                # Sinon, on essaie le numero suivant.
+                # Essaie le numero suivant.
                 extra_number += 1
 
-        # Reserve le nouveau nom pour eviter les doublons.
+        # Reserve le nouveau nom.
         reserved_names.add(new_name)
 
-        # Ajoute l'operation dans le plan.
+        # Ajoute les informations dans le plan.
         plan.append({
             "object": obj,
             "old_name": obj.split("|")[-1],
@@ -298,14 +244,11 @@ def build_rename_plan(
             "skipped": False
         })
 
-    # Retourne toutes les operations preparees.
+    # Retourne le plan de renommage.
     return plan
 
 
-# ============================================================
-# RENOMMAGE DES OBJETS DANS MAYA
-# ============================================================
-
+# Execute le renommage des objets dans Maya.
 def rename_objects(
     window,
     name,
@@ -317,17 +260,11 @@ def rename_objects(
     keep_unique,
     selection_only=True
 ):
-    """
-    Execute le renommage des objets dans Maya.
-
-    Tous les renommages sont regroupes dans un seul Undo Chunk.
-    Un seul Ctrl+Z permet donc d'annuler l'action complete.
-    """
 
     # Verifie que le champ principal contient un nom.
     if not name.strip():
 
-        # Affiche un avertissement.
+        # Affiche un avertissement si le nom est vide.
         QtWidgets.QMessageBox.warning(
             window,
             "Renamer",
@@ -336,7 +273,7 @@ def rename_objects(
 
         return
 
-    # Construit le plan de renommage.
+    # Prepare le plan de renommage.
     plan = build_rename_plan(
         name,
         prefix,
@@ -351,6 +288,7 @@ def rename_objects(
     # Verifie que des objets sont disponibles.
     if not plan:
 
+        # Affiche un avertissement.
         QtWidgets.QMessageBox.warning(
             window,
             "Renamer",
@@ -368,9 +306,10 @@ def rename_objects(
     # Calcule le nombre d'objets ignores.
     skipped_count = len(plan) - len(rename_items)
 
-    # Si tous les objets sont ignores, on arrete.
+    # Verifie si tous les objets sont ignores.
     if not rename_items:
 
+        # Affiche un message d'information.
         QtWidgets.QMessageBox.information(
             window,
             "Renamer",
@@ -379,20 +318,16 @@ def rename_objects(
 
         return
 
-    # Liste qui memorise les noms temporaires.
+    # Cree une liste pour memoriser les noms temporaires.
     temporary_objects = []
 
-    # Variable qui memorise une eventuelle erreur.
+    # Memorise une eventuelle erreur.
     error_message = None
 
-    # Compteur d'objets renommes.
+    # Initialise le compteur d'objets renommes.
     renamed_count = 0
 
-    # --------------------------------------------------------
-    # OUVERTURE DU UNDO CHUNK
-    # --------------------------------------------------------
-
-    # Regroupe les commandes de renommage.
+    # Regroupe les commandes dans une seule action annulable.
     cmds.undoInfo(
         openChunk=True,
         chunkName="Renamer"
@@ -400,16 +335,11 @@ def rename_objects(
 
     try:
 
-        # ----------------------------------------------------
-        # PREMIERE ETAPE : NOMS TEMPORAIRES
-        # ----------------------------------------------------
-
-        # On renomme temporairement les objets.
-        # Cela permet d'eviter les conflits entre objets
-        # qui echangent leurs noms.
+        # Renomme temporairement les objets
+        # pour eviter les conflits entre les noms.
         for item in rename_items:
 
-            # Cree un identifiant unique.
+            # Cree un identifiant temporaire unique.
             temporary_name = (
                 "TEMP_RENAMER_"
                 + uuid.uuid4().hex[:12]
@@ -421,20 +351,16 @@ def rename_objects(
                 temporary_name
             )
 
-            # Memorise le nom temporaire et le nom final.
+            # Memorise le nom temporaire et le nom definitif.
             temporary_objects.append({
                 "temporary": temp_result,
                 "new_name": item["new_name"]
             })
 
-        # ----------------------------------------------------
-        # DEUXIEME ETAPE : NOMS DEFINITIFS
-        # ----------------------------------------------------
-
-        # Parcourt les objets temporaires.
+        # Attribue les noms definitifs aux objets.
         for item in temporary_objects:
 
-            # Attribue le nom definitif.
+            # Renomme l'objet avec son nom final.
             cmds.rename(
                 item["temporary"],
                 item["new_name"]
@@ -445,18 +371,15 @@ def rename_objects(
 
     except Exception as error:
 
-        # Memorise le message d'erreur.
+        # Recupere le message d'erreur.
         error_message = str(error)
 
     finally:
 
-        # Ferme le Undo Chunk meme si une erreur survient.
+        # Ferme le Undo Chunk.
         cmds.undoInfo(closeChunk=True)
 
-    # --------------------------------------------------------
-    # AFFICHAGE DU RESULTAT
-    # --------------------------------------------------------
-
+    # Verifie si une erreur est survenue.
     if error_message:
 
         # Affiche une boite de dialogue en cas d'erreur.
@@ -470,7 +393,7 @@ def rename_objects(
 
     else:
 
-        # Affiche le bilan du renommage.
+        # Affiche le resultat du renommage.
         QtWidgets.QMessageBox.information(
             window,
             "Renamer",
