@@ -1,7 +1,7 @@
 import importlib
 
-import Renamer.scripts.renamer as renamer
-import Renamer.scripts.Ui as Ui
+import renamer
+import Ui
 
 
 def main():
@@ -21,5 +21,3 @@ def main():
 
 # Lance l'outil.
 main()
-
-
