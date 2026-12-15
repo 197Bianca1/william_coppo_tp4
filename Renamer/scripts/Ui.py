@@ -10,7 +10,7 @@ from PySide6 import QtCore, QtWidgets, QtGui
 
 # Importe les fonctions necessaires depuis renamer.py.
 # Cela permet de separer l'interface graphique de la logique Maya.
-from renamer import (
+from Renamer.scripts.renamer import (
     build_rename_plan,
     rename_objects,
     get_selected_transforms
