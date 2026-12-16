@@ -1,11 +1,10 @@
-
 from maya import cmds
+import uuid
 
 
 # Recupere les objets selectionnes dans Maya.
 def get_selected_transforms():
 
-    # Recupere la selection.
     objects = cmds.ls(selection=True, long=True) or []
 
     transforms = []
@@ -53,7 +52,6 @@ def build_rename_plan(
     # Parcourt les objets selectionnes.
     for index, obj in enumerate(objects):
 
-        # Recupere le nom sans le chemin.
         old_name = obj.split("|")[-1]
 
         new_name = old_name
@@ -65,23 +63,26 @@ def build_rename_plan(
                 replace_text
             )
 
-        # Ajoute un numero au nom.
+        # Ajoute le prefixe.
+        new_name = prefix + new_name
+
+        # Ajoute la numerotation.
         if numbering:
             number = str(
                 start_number + index
             ).zfill(2)
 
-            new_name = new_name + number
+            new_name = new_name + "_" + number
 
-        # Ajoute le prefixe et le suffixe.
-        new_name = prefix + new_name + suffix
+        # Ajoute le suffixe.
+        new_name = new_name + suffix
 
         plan.append((obj, new_name))
 
     return plan
 
 
-# Verifie si les nouveaux noms sont valides.
+# Verifie les nouveaux noms.
 def validate_rename_plan(plan):
 
     if not plan:
@@ -89,7 +90,7 @@ def validate_rename_plan(plan):
 
     new_names = []
 
-    # Verifie chaque nouveau nom.
+    # Verifie chaque nom.
     for obj, new_name in plan:
 
         if not new_name:
@@ -103,13 +104,15 @@ def validate_rename_plan(plan):
 
         new_names.append(new_name)
 
-    # Recupere les objets selectionnes.
     selected_objects = [obj for obj, name in plan]
 
-    # Verifie les noms deja utilises dans Maya.
+    # Verifie les noms deja utilises.
     for obj, new_name in plan:
 
-        existing = cmds.ls(new_name, long=True) or []
+        existing = cmds.ls(
+            new_name,
+            long=True
+        ) or []
 
         for found in existing:
 
@@ -122,7 +125,6 @@ def validate_rename_plan(plan):
 # Renomme les objets dans Maya.
 def rename_objects(plan):
 
-    # Verifie les noms avant le renommage.
     valid, message = validate_rename_plan(plan)
 
     if not valid:
@@ -141,9 +143,9 @@ def rename_objects(plan):
         temporary_names = []
 
         # Donne des noms temporaires aux objets.
-        for index, (obj, new_name) in enumerate(plan):
+        for obj, new_name in plan:
 
-            temporary_name = "__renamer_temp_" + str(index)
+            temporary_name = "renamer_temp_" + uuid.uuid4().hex
 
             result = cmds.rename(
                 obj,
@@ -188,15 +190,12 @@ def get_object_names():
     names = []
 
     for obj in objects:
-
-        name = obj.split("|")[-1]
-
-        names.append(name)
+        names.append(obj.split("|")[-1])
 
     return names
 
 
-# Verifie si un objet existe dans Maya.
+# Verifie si un objet existe.
 def object_exists(object_name):
 
     return cmds.objExists(object_name)
@@ -258,16 +257,7 @@ def get_short_name(object_name):
     return object_name.split("|")[-1]
 
 
-# Retourne le nom sans son extension.
-def remove_suffix(object_name):
-
-    if "." in object_name:
-        return object_name.rsplit(".", 1)[0]
-
-    return object_name
-
-
-# Verifie si le nom contient un texte.
+# Verifie si un nom contient un texte.
 def contains_text(object_name, search_text):
 
     return search_text in object_name
@@ -284,7 +274,7 @@ def count_selected_objects():
     return len(objects)
 
 
-# Retourne le nom d'un objet selectionne par son index.
+# Recupere un objet selon son index.
 def get_selected_object(index):
 
     objects = get_selected_transforms()
@@ -295,7 +285,7 @@ def get_selected_object(index):
     return objects[index]
 
 
-# Verifie si le nom est deja utilise.
+# Verifie si un nom est disponible.
 def is_name_available(new_name):
 
     return not cmds.objExists(new_name)
@@ -311,12 +301,15 @@ def select_object(object_name):
         )
 
 
-# Retourne les noms des objets d'une selection.
+# Retourne les noms des objets selectionnes.
 def get_selection_names():
 
     objects = get_selected_transforms()
 
-    return [get_short_name(obj) for obj in objects]
+    return [
+        get_short_name(obj)
+        for obj in objects
+    ]
 
 
 # Retourne le premier objet selectionne.

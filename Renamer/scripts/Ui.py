@@ -36,16 +36,16 @@ class RenamerUI(QtWidgets.QDialog):
             | QtCore.Qt.WindowType.WindowStaysOnTopHint
         )
 
-        # Cree les elements de l'interface.
+        # Cree les elements.
         self.create_widgets()
 
         # Organise les elements.
         self.create_layouts()
 
-        # Connecte les boutons et les champs.
+        # Connecte les elements.
         self.create_connections()
 
-        # Actualise l'interface lorsque la selection change.
+        # Detecte les changements de selection.
         self.selection_job = cmds.scriptJob(
             event=[
                 "SelectionChanged",
@@ -54,7 +54,7 @@ class RenamerUI(QtWidgets.QDialog):
             protected=True
         )
 
-        # Raccourci pour annuler la derniere action Maya.
+        # Cree le raccourci CTRL+Z.
         self.undo_shortcut = QtGui.QShortcut(
             QtGui.QKeySequence("Ctrl+Z"),
             self
@@ -97,7 +97,7 @@ class RenamerUI(QtWidgets.QDialog):
         self.replace_input = QtWidgets.QLineEdit()
         self.replace_input.setPlaceholderText("Nouveau texte")
 
-        # Case pour activer la numerotation.
+        # Case de numerotation.
         self.numbering_checkbox = QtWidgets.QCheckBox(
             "Activer la numerotation"
         )
@@ -133,30 +133,17 @@ class RenamerUI(QtWidgets.QDialog):
             QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows
         )
 
-        # Texte du nombre d'objets.
+        # Nombre d'objets selectionnes.
         self.count_label = QtWidgets.QLabel(
             "Objets selectionnes : 0"
         )
 
-        # Boutons de l'outil.
+        # Boutons.
         self.preview_button = QtWidgets.QPushButton("Preview")
 
         self.rename_button = QtWidgets.QPushButton("Rename")
 
         self.reset_button = QtWidgets.QPushButton("Reset")
-
-        # Ajoute une description aux boutons.
-        self.preview_button.setToolTip(
-            "Afficher les nouveaux noms"
-        )
-
-        self.rename_button.setToolTip(
-            "Renommer les objets selectionnes"
-        )
-
-        self.reset_button.setToolTip(
-            "Reinitialiser les champs"
-        )
 
     # Organise les elements de l'interface.
     def create_layouts(self):
@@ -200,10 +187,9 @@ class RenamerUI(QtWidgets.QDialog):
         button_layout.addWidget(self.rename_button)
         button_layout.addWidget(self.reset_button)
 
-        # Ajoute les lignes a la fenetre.
+        # Ajoute les elements a la fenetre.
         main_layout.addLayout(prefix_layout)
         main_layout.addLayout(suffix_layout)
-
         main_layout.addLayout(search_layout)
         main_layout.addLayout(replace_layout)
 
@@ -220,39 +206,34 @@ class RenamerUI(QtWidgets.QDialog):
     # Connecte les elements de l'interface.
     def create_connections(self):
 
-        # Actualise l'apercu lorsque le prefixe change.
+        # Actualise l'apercu lorsque les champs changent.
         self.prefix_input.textChanged.connect(
             self.update_preview
         )
 
-        # Actualise l'apercu lorsque le suffixe change.
         self.suffix_input.textChanged.connect(
             self.update_preview
         )
 
-        # Actualise l'apercu lorsque la recherche change.
         self.search_input.textChanged.connect(
             self.update_preview
         )
 
-        # Actualise l'apercu lorsque le remplacement change.
         self.replace_input.textChanged.connect(
             self.update_preview
         )
 
-        # Actualise l'apercu lorsque la case change.
         self.numbering_checkbox.stateChanged.connect(
             self.update_preview
         )
 
-        # Actualise l'apercu lorsque le numero change.
         self.start_spinbox.valueChanged.connect(
             self.update_preview
         )
 
         # Connecte les boutons.
         self.preview_button.clicked.connect(
-            self.update_preview
+            self.preview_names
         )
 
         self.rename_button.clicked.connect(
@@ -303,7 +284,7 @@ class RenamerUI(QtWidgets.QDialog):
             "Objets selectionnes : " + str(len(plan))
         )
 
-        # Affiche les anciens et les nouveaux noms.
+        # Affiche les anciens et nouveaux noms.
         for row, (old_name, new_name) in enumerate(plan):
 
             old_item = QtWidgets.QTableWidgetItem(
@@ -326,7 +307,7 @@ class RenamerUI(QtWidgets.QDialog):
                 new_item
             )
 
-        # Verifie si le renommage est possible.
+        # Verifie si les noms sont valides.
         valid, message = renamer.validate_rename_plan(plan)
 
         self.rename_button.setEnabled(valid)
@@ -340,6 +321,30 @@ class RenamerUI(QtWidgets.QDialog):
             self.rename_button.setToolTip(
                 "Renommer les objets"
             )
+
+    # Affiche l'apercu lorsque le bouton est clique.
+    def preview_names(self):
+
+        plan = self.get_current_plan()
+
+        if not plan:
+
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Renamer",
+                "Veuillez selectionner des objets."
+            )
+
+            return
+
+        # Actualise le tableau.
+        self.update_preview()
+
+        # Ajuste les colonnes.
+        self.preview_table.resizeColumnsToContents()
+
+        # Affiche le tableau.
+        self.preview_table.setVisible(True)
 
     # Renomme les objets selectionnes.
     def rename_selected_objects(self):
@@ -357,7 +362,7 @@ class RenamerUI(QtWidgets.QDialog):
 
             return
 
-        # Verifie les nouveaux noms.
+        # Verifie les noms.
         valid, message = renamer.validate_rename_plan(plan)
 
         if not valid:
@@ -387,7 +392,7 @@ class RenamerUI(QtWidgets.QDialog):
             # Applique le renommage.
             renamer.rename_objects(plan)
 
-            # Affiche un message de confirmation.
+            # Affiche la confirmation.
             QtWidgets.QMessageBox.information(
                 self,
                 "Renamer",
