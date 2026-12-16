@@ -1,23 +1,22 @@
 import importlib
-
-import renamer
 import Ui
+import renamer
 
-
+# lance l'outi l de renommage
 def main():
 
-    # Recharge les modules pour prendre en compte les modifications.
+    # recharge les fichier pour prendre en compte les modifications
     importlib.reload(renamer)
     importlib.reload(Ui)
 
-    # Cree et affiche la fenetre.
+    # garde la fenetre accesible
     global renamer_window
 
-    renamer_window = Ui.renamerUI()
+    # cree et affiche l'interface
+    renamer_window = Ui.RenamerUI()
     renamer_window.show()
 
     return renamer_window
-
 
 # Lance l'outil.
 main()
