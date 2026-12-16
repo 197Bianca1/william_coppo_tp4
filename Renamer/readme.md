@@ -17,5 +17,6 @@ INSTALLATION :
 4. sélectionner l'onglet python
 
 5. exécuter la commande : import main
+                          main.main()
 
 6. l'outi va souvrire automatiquement 
