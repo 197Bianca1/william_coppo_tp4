@@ -1,419 +1,454 @@
-from PySide6 import QtCore, QtWidgets, QtGui
-
-from renamer import (
-    build_rename_plan,
-    rename_objects,
-    get_selected_transforms
-)
+from maya import cmds
+from maya.OpenMayaUI import MQtUtil
+from PySide6 import QtWidgets, QtCore, QtGui
+from shiboken6 import wrapInstance
+import renamer
 
 
-# Cree la classe principale de l'interface.
-class renamerUI(QtWidgets.QWidget):
+# Recupere la fenetre principale de Maya.
+def get_maya_window():
 
-    # Initialise la fenetre.
-    def __init__(self):
+    pointer = MQtUtil.mainWindow()
 
-        # Initialise le QWidget de base.
-        super().__init__()
+    if pointer is None:
+        return None
 
-        # Memorise la derniere selection connue dans Maya.
-        self.previous_selection = []
+    return wrapInstance(
+        int(pointer),
+        QtWidgets.QWidget
+    )
 
-        # Construit les elements de l'interface.
-        self.UI_Build()
 
-        # Recupere la selection initiale dans Maya.
-        self.previous_selection = get_selected_transforms()
+# Cree l'interface Renamer.
+class RenamerUI(QtWidgets.QDialog):
 
-        # Cree un timer pour surveiller la selection.
-        self.selection_timer = QtCore.QTimer(self)
+    def __init__(self, parent=get_maya_window()):
 
-        # Connecte le timer a la fonction check_selection.
-        self.selection_timer.timeout.connect(
-            self.check_selection
-        )
+        super().__init__(parent)
 
-        # Verifie la selection toutes les 500 millisecondes.
-        self.selection_timer.start(500)
-
-        # Affiche un premier apercu.
-        self.update_preview()
-
-    # Construit les elements de l'interface.
-    def UI_Build(self):
-
-        # Definit le titre de la fenetre.
-        self.setWindowTitle("RENAMER")
-
-        # Definit la largeur et la hauteur de la fenetre.
-        self.resize(500, 650)
+        # Configure la fenetre.
+        self.setWindowTitle("Renamer")
+        self.setMinimumWidth(450)
 
         # Garde la fenetre au-dessus de Maya.
         self.setWindowFlags(
-            QtCore.Qt.Window |
-            QtCore.Qt.WindowStaysOnTopHint
+            self.windowFlags()
+            | QtCore.Qt.WindowType.WindowStaysOnTopHint
         )
 
-        # Cree le layout vertical principal.
-        self.main_layout = QtWidgets.QVBoxLayout(self)
+        # Cree les elements de l'interface.
+        self.create_widgets()
 
-        # Ajoute le titre du champ Nom.
-        self.main_layout.addWidget(
-            QtWidgets.QLabel("Nom :")
+        # Organise les elements.
+        self.create_layouts()
+
+        # Connecte les boutons et les champs.
+        self.create_connections()
+
+        # Actualise l'interface lorsque la selection change.
+        self.selection_job = cmds.scriptJob(
+            event=[
+                "SelectionChanged",
+                self.update_preview
+            ],
+            protected=True
         )
 
-        # Cree le champ de saisie du nom principal.
-        self.name_input = QtWidgets.QLineEdit()
-
-        # Affiche un exemple dans le champ.
-        self.name_input.setPlaceholderText(
-            "Exemple : patte bas"
+        # Raccourci pour annuler la derniere action Maya.
+        self.undo_shortcut = QtGui.QShortcut(
+            QtGui.QKeySequence("Ctrl+Z"),
+            self
         )
 
-        # Ajoute le champ a l'interface.
-        self.main_layout.addWidget(self.name_input)
-
-        # Ajoute le titre du champ Prefix.
-        self.main_layout.addWidget(
-            QtWidgets.QLabel("Prefix :")
+        self.undo_shortcut.setContext(
+            QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut
         )
 
-        # Cree le champ de saisie du prefix.
+        self.undo_shortcut.activated.connect(
+            self.undo_action
+        )
+
+        self.update_preview()
+
+    # Cree les elements de l'interface.
+    def create_widgets(self):
+
+        # Champ du prefixe.
+        self.prefix_label = QtWidgets.QLabel("Prefixe")
+
         self.prefix_input = QtWidgets.QLineEdit()
+        self.prefix_input.setPlaceholderText("Ex : SM_")
 
-        # Affiche un exemple de prefix.
-        self.prefix_input.setPlaceholderText(
-            "Exemple : SM"
-        )
+        # Champ du suffixe.
+        self.suffix_label = QtWidgets.QLabel("Suffixe")
 
-        # Ajoute le champ a l'interface.
-        self.main_layout.addWidget(self.prefix_input)
-
-        # Ajoute le titre du champ Suffix.
-        self.main_layout.addWidget(
-            QtWidgets.QLabel("Suffix :")
-        )
-
-        # Cree le champ de saisie du suffix.
         self.suffix_input = QtWidgets.QLineEdit()
+        self.suffix_input.setPlaceholderText("Ex : _Low")
 
-        # Affiche un exemple de suffix.
-        self.suffix_input.setPlaceholderText(
-            "Exemple : low"
+        # Champ de recherche.
+        self.search_label = QtWidgets.QLabel("Rechercher")
+
+        self.search_input = QtWidgets.QLineEdit()
+        self.search_input.setPlaceholderText("Texte a rechercher")
+
+        # Champ de remplacement.
+        self.replace_label = QtWidgets.QLabel("Remplacer")
+
+        self.replace_input = QtWidgets.QLineEdit()
+        self.replace_input.setPlaceholderText("Nouveau texte")
+
+        # Case pour activer la numerotation.
+        self.numbering_checkbox = QtWidgets.QCheckBox(
+            "Activer la numerotation"
         )
 
-        # Ajoute le champ a l'interface.
-        self.main_layout.addWidget(self.suffix_input)
+        self.numbering_checkbox.setChecked(True)
 
-        # Ajoute le titre du numero de depart.
-        self.main_layout.addWidget(
-            QtWidgets.QLabel("Numero de depart :")
+        # Numero de depart.
+        self.start_label = QtWidgets.QLabel("Numero de depart")
+
+        self.start_spinbox = QtWidgets.QSpinBox()
+        self.start_spinbox.setMinimum(0)
+        self.start_spinbox.setMaximum(9999)
+        self.start_spinbox.setValue(1)
+
+        # Tableau de l'apercu.
+        self.preview_table = QtWidgets.QTableWidget()
+
+        self.preview_table.setColumnCount(2)
+
+        self.preview_table.setHorizontalHeaderLabels(
+            ["Ancien nom", "Nouveau nom"]
         )
 
-        # Cree un controle permettant de choisir un nombre.
-        self.number_input = QtWidgets.QSpinBox()
-
-        # Definit les valeurs minimale et maximale.
-        self.number_input.setRange(1, 9999)
-
-        # Definit la valeur initiale.
-        self.number_input.setValue(1)
-
-        # Ajoute le controle a l'interface.
-        self.main_layout.addWidget(self.number_input)
-
-        # Ajoute le titre du nombre de chiffres.
-        self.main_layout.addWidget(
-            QtWidgets.QLabel("Nombre de chiffres :")
+        self.preview_table.horizontalHeader().setSectionResizeMode(
+            QtWidgets.QHeaderView.ResizeMode.Stretch
         )
 
-        # Cree une liste deroulante.
-        self.digits = QtWidgets.QComboBox()
-
-        # Ajoute les choix disponibles.
-        self.digits.addItems([
-            "1 chiffre",
-            "2 chiffres",
-            "3 chiffres",
-            "4 chiffres"
-        ])
-
-        # Selectionne trois chiffres par defaut.
-        self.digits.setCurrentIndex(2)
-
-        # Ajoute la liste deroulante a l'interface.
-        self.main_layout.addWidget(self.digits)
-
-        # Cree une case pour renommer uniquement la selection.
-        self.Rename_box = QtWidgets.QCheckBox(
-            "Renommer uniquement la selection"
+        self.preview_table.setEditTriggers(
+            QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers
         )
 
-        # Active la case par defaut.
-        self.Rename_box.setChecked(True)
-
-        # Ajoute la case a l'interface.
-        self.main_layout.addWidget(self.Rename_box)
-
-        # Cree une case pour ignorer les noms deja utilises.
-        self.conservation_box = QtWidgets.QCheckBox(
-            "Ignorer les noms deja utilises"
+        self.preview_table.setSelectionBehavior(
+            QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows
         )
 
-        # Ajoute la case a l'interface.
-        self.main_layout.addWidget(self.conservation_box)
-
-        # Ajoute le titre de la zone d'apercu.
-        self.main_layout.addWidget(
-            QtWidgets.QLabel("Apercu :")
+        # Texte du nombre d'objets.
+        self.count_label = QtWidgets.QLabel(
+            "Objets selectionnes : 0"
         )
 
-        # Cree un label pour afficher les futurs noms.
-        self.preview = QtWidgets.QLabel(
-            "Selectionnez des objets dans Maya."
+        # Boutons de l'outil.
+        self.preview_button = QtWidgets.QPushButton("Preview")
+
+        self.rename_button = QtWidgets.QPushButton("Rename")
+
+        self.reset_button = QtWidgets.QPushButton("Reset")
+
+        # Ajoute une description aux boutons.
+        self.preview_button.setToolTip(
+            "Afficher les nouveaux noms"
         )
 
-        # Autorise le texte sur plusieurs lignes.
-        self.preview.setWordWrap(True)
-
-        # Definit la hauteur minimale de l'apercu.
-        self.preview.setMinimumHeight(120)
-
-        # Aligne le texte en haut de la zone.
-        self.preview.setAlignment(
-            QtCore.Qt.AlignTop
+        self.rename_button.setToolTip(
+            "Renommer les objets selectionnes"
         )
 
-        # Ajoute la zone d'apercu.
-        self.main_layout.addWidget(self.preview)
-
-        # Cree le bouton pour actualiser l'apercu.
-        self.preview_button = QtWidgets.QPushButton(
-            "Actualiser l'apercu"
+        self.reset_button.setToolTip(
+            "Reinitialiser les champs"
         )
 
-        # Ajoute le bouton a l'interface.
-        self.main_layout.addWidget(self.preview_button)
+    # Organise les elements de l'interface.
+    def create_layouts(self):
 
-        # Cree le bouton pour executer le renommage.
-        self.rename_button = QtWidgets.QPushButton(
-            "Renommer"
-        )
+        main_layout = QtWidgets.QVBoxLayout(self)
 
-        # Ajoute le bouton a l'interface.
-        self.main_layout.addWidget(self.rename_button)
+        # Ligne du prefixe.
+        prefix_layout = QtWidgets.QHBoxLayout()
 
-        # Cree le bouton pour fermer la fenetre.
-        self.close_button = QtWidgets.QPushButton(
-            "Fermer"
-        )
+        prefix_layout.addWidget(self.prefix_label)
+        prefix_layout.addWidget(self.prefix_input)
 
-        # Ajoute le bouton a l'interface.
-        self.main_layout.addWidget(self.close_button)
+        # Ligne du suffixe.
+        suffix_layout = QtWidgets.QHBoxLayout()
 
-        # Connecte le bouton actualiser a la fonction update_preview.
-        self.preview_button.clicked.connect(
-            self.update_preview
-        )
+        suffix_layout.addWidget(self.suffix_label)
+        suffix_layout.addWidget(self.suffix_input)
 
-        # Connecte le bouton renommer a la fonction rename.
-        self.rename_button.clicked.connect(
-            self.rename
-        )
+        # Ligne de recherche.
+        search_layout = QtWidgets.QHBoxLayout()
 
-        # Connecte le bouton fermer a la fonction close.
-        self.close_button.clicked.connect(
-            self.close
-        )
+        search_layout.addWidget(self.search_label)
+        search_layout.addWidget(self.search_input)
 
-        # Met a jour l'apercu lorsque le nom change.
-        self.name_input.textChanged.connect(
-            self.update_preview
-        )
+        # Ligne de remplacement.
+        replace_layout = QtWidgets.QHBoxLayout()
 
-        # Met a jour l'apercu lorsque le prefix change.
+        replace_layout.addWidget(self.replace_label)
+        replace_layout.addWidget(self.replace_input)
+
+        # Ligne de numerotation.
+        number_layout = QtWidgets.QHBoxLayout()
+
+        number_layout.addWidget(self.start_label)
+        number_layout.addWidget(self.start_spinbox)
+
+        # Ligne des boutons.
+        button_layout = QtWidgets.QHBoxLayout()
+
+        button_layout.addWidget(self.preview_button)
+        button_layout.addWidget(self.rename_button)
+        button_layout.addWidget(self.reset_button)
+
+        # Ajoute les lignes a la fenetre.
+        main_layout.addLayout(prefix_layout)
+        main_layout.addLayout(suffix_layout)
+
+        main_layout.addLayout(search_layout)
+        main_layout.addLayout(replace_layout)
+
+        main_layout.addWidget(self.numbering_checkbox)
+
+        main_layout.addLayout(number_layout)
+
+        main_layout.addWidget(self.count_label)
+
+        main_layout.addWidget(self.preview_table)
+
+        main_layout.addLayout(button_layout)
+
+    # Connecte les elements de l'interface.
+    def create_connections(self):
+
+        # Actualise l'apercu lorsque le prefixe change.
         self.prefix_input.textChanged.connect(
             self.update_preview
         )
 
-        # Met a jour l'apercu lorsque le suffix change.
+        # Actualise l'apercu lorsque le suffixe change.
         self.suffix_input.textChanged.connect(
             self.update_preview
         )
 
-        # Met a jour l'apercu lorsque le numero change.
-        self.number_input.valueChanged.connect(
+        # Actualise l'apercu lorsque la recherche change.
+        self.search_input.textChanged.connect(
             self.update_preview
         )
 
-        # Met a jour l'apercu lorsque le nombre de chiffres change.
-        self.digits.currentIndexChanged.connect(
+        # Actualise l'apercu lorsque le remplacement change.
+        self.replace_input.textChanged.connect(
             self.update_preview
         )
 
-        # Met a jour l'apercu lorsque la case de selection change.
-        self.Rename_box.toggled.connect(
+        # Actualise l'apercu lorsque la case change.
+        self.numbering_checkbox.stateChanged.connect(
             self.update_preview
         )
 
-        # Met a jour l'apercu lorsque la case des noms uniques change.
-        self.conservation_box.toggled.connect(
+        # Actualise l'apercu lorsque le numero change.
+        self.start_spinbox.valueChanged.connect(
             self.update_preview
         )
 
-        # Cree un raccourci clavier Ctrl + Entree.
-        self.rename_shortcut = QtGui.QShortcut(
-            QtGui.QKeySequence("Ctrl+Return"),
-            self
+        # Connecte les boutons.
+        self.preview_button.clicked.connect(
+            self.update_preview
         )
 
-        # Execute le renommage avec le raccourci clavier.
-        self.rename_shortcut.activated.connect(
-            self.rename
+        self.rename_button.clicked.connect(
+            self.rename_selected_objects
         )
 
-    # Verifie si la selection dans Maya a change.
-    def check_selection(self):
+        self.reset_button.clicked.connect(
+            self.reset_fields
+        )
 
-        # Cette fonction est appelee automatiquement par le timer.
-        try:
+    # Prepare les nouveaux noms.
+    def get_current_plan(self):
 
-            # Recupere la selection actuelle.
-            current_selection = get_selected_transforms()
+        objects = renamer.get_selected_transforms()
 
-            # Compare la selection actuelle avec la precedente.
-            if current_selection != self.previous_selection:
-
-                # Memorise la nouvelle selection.
-                self.previous_selection = current_selection
-
-                # Actualise l'apercu.
-                self.update_preview()
-
-        except Exception:
-            # Evite de bloquer l'interface en cas d'erreur.
-            pass
-
-    # Actualise les noms affiches dans la zone d'apercu.
-    def update_preview(self):
-
-        # Recupere les valeurs des champs de texte.
-        name = self.name_input.text()
         prefix = self.prefix_input.text()
+
         suffix = self.suffix_input.text()
 
-        # Recupere le numero de depart.
-        number = self.number_input.value()
+        search_text = self.search_input.text()
 
-        # Convertit l'index de la liste en nombre de chiffres.
-        digits = self.digits.currentIndex() + 1
+        replace_text = self.replace_input.text()
 
-        # Recupere l'etat de la case des noms uniques.
-        keep_unique = self.conservation_box.isChecked()
+        numbering = self.numbering_checkbox.isChecked()
 
-        # Recupere l'etat de la case de selection.
-        selection_only = self.Rename_box.isChecked()
+        start_number = self.start_spinbox.value()
 
-        # Verifie si le nom principal est vide.
-        if not name.strip():
+        plan = renamer.build_rename_plan(
+            objects,
+            prefix,
+            suffix,
+            search_text,
+            replace_text,
+            numbering,
+            start_number
+        )
 
-            # Affiche un message dans la zone d'apercu.
-            self.preview.setText(
-                "Veuillez entrer un nom."
+        return plan
+
+    # Actualise le tableau de l'apercu.
+    def update_preview(self):
+
+        plan = self.get_current_plan()
+
+        self.preview_table.setRowCount(len(plan))
+
+        self.count_label.setText(
+            "Objets selectionnes : " + str(len(plan))
+        )
+
+        # Affiche les anciens et les nouveaux noms.
+        for row, (old_name, new_name) in enumerate(plan):
+
+            old_item = QtWidgets.QTableWidgetItem(
+                old_name.split("|")[-1]
+            )
+
+            new_item = QtWidgets.QTableWidgetItem(
+                new_name
+            )
+
+            self.preview_table.setItem(
+                row,
+                0,
+                old_item
+            )
+
+            self.preview_table.setItem(
+                row,
+                1,
+                new_item
+            )
+
+        # Verifie si le renommage est possible.
+        valid, message = renamer.validate_rename_plan(plan)
+
+        self.rename_button.setEnabled(valid)
+
+        if not valid and plan:
+
+            self.rename_button.setToolTip(message)
+
+        else:
+
+            self.rename_button.setToolTip(
+                "Renommer les objets"
+            )
+
+    # Renomme les objets selectionnes.
+    def rename_selected_objects(self):
+
+        plan = self.get_current_plan()
+
+        # Verifie la selection.
+        if not plan:
+
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Renamer",
+                "Veuillez selectionner au moins un objet."
             )
 
             return
 
-        try:
+        # Verifie les nouveaux noms.
+        valid, message = renamer.validate_rename_plan(plan)
 
-            # Prepare les nouveaux noms sans modifier la scene.
-            plan = build_rename_plan(
-                name,
-                prefix,
-                suffix,
-                number,
-                digits,
-                False,
-                keep_unique,
-                selection_only
+        if not valid:
+
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Renamer",
+                message
             )
 
-            # Verifie si des objets sont disponibles.
-            if not plan:
+            return
 
-                # Affiche un message si aucun objet n'est trouve.
-                self.preview.setText(
-                    "Aucun objet a renommer."
-                )
+        # Demande une confirmation.
+        answer = QtWidgets.QMessageBox.question(
+            self,
+            "Confirmation",
+            "Voulez-vous renommer les objets selectionnes ?",
+            QtWidgets.QMessageBox.StandardButton.Yes
+            | QtWidgets.QMessageBox.StandardButton.No
+        )
 
-                return
+        if answer != QtWidgets.QMessageBox.StandardButton.Yes:
+            return
 
-            # Cree une variable pour construire le texte de l'apercu.
-            preview_text = ""
+        try:
 
-            # Parcourt chaque objet du plan.
-            for item in plan:
+            # Applique le renommage.
+            renamer.rename_objects(plan)
 
-                # Verifie si l'objet doit etre ignore.
-                if item["skipped"]:
+            # Affiche un message de confirmation.
+            QtWidgets.QMessageBox.information(
+                self,
+                "Renamer",
+                "Les objets ont ete renommes."
+            )
 
-                    # Affiche le nom actuel et indique qu'il est ignore.
-                    preview_text += (
-                        item["old_name"]
-                        + "  ->  IGNORE (nom deja utilise)\n"
-                    )
-
-                else:
-
-                    # Affiche le nom actuel et le nouveau nom.
-                    preview_text += (
-                        item["old_name"]
-                        + "  ->  "
-                        + item["new_name"]
-                        + "\n"
-                    )
-
-            # Affiche les resultats dans la zone d'apercu.
-            self.preview.setText(preview_text)
+            self.update_preview()
 
         except Exception as error:
 
-            # Affiche le message d'erreur dans l'apercu.
-            self.preview.setText(
-                "Erreur dans l'apercu :\n"
-                + str(error)
+            # Affiche les erreurs.
+            QtWidgets.QMessageBox.critical(
+                self,
+                "Erreur",
+                str(error)
             )
 
-    # Execute le renommage des objets.
-    def rename(self):
+    # Reinitialise les champs.
+    def reset_fields(self):
 
-        # Appelle la fonction de renommage dans renamer.py.
-        rename_objects(
-            self,
-            self.name_input.text(),
-            self.prefix_input.text(),
-            self.suffix_input.text(),
-            self.number_input.value(),
-            self.digits.currentIndex() + 1,
+        self.prefix_input.clear()
 
-            # False conserve les espaces dans les noms.
-            False,
+        self.suffix_input.clear()
 
-            self.conservation_box.isChecked(),
-            self.Rename_box.isChecked()
-        )
+        self.search_input.clear()
 
-        # Recupere la selection apres le renommage.
-        self.previous_selection = get_selected_transforms()
+        self.replace_input.clear()
 
-        # Actualise l'apercu apres le renommage.
+        self.numbering_checkbox.setChecked(True)
+
+        self.start_spinbox.setValue(1)
+
         self.update_preview()
 
-    # Gere la fermeture de la fenetre.
+    # Annule la derniere action Maya.
+    def undo_action(self):
+
+        try:
+
+            cmds.undo()
+
+            self.update_preview()
+
+        except Exception as error:
+
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Undo",
+                str(error)
+            )
+
+    # Nettoie le scriptJob lorsque la fenetre ferme.
     def closeEvent(self, event):
 
-        # Arrete le timer lorsque la fenetre est fermee.
-        self.selection_timer.stop()
+        if hasattr(self, "selection_job"):
 
-        # Autorise la fermeture de la fenetre.
-        event.accept()
+            if cmds.scriptJob(exists=self.selection_job):
+
+                cmds.scriptJob(
+                    kill=self.selection_job,
+                    force=True
+                )
+
+        super().closeEvent(event)
